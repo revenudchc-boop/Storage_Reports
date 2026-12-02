@@ -1526,6 +1526,8 @@ function calculateIndependent(days1, free1, days2, free2) {
 }
 
 function renderAdvancedStats(data) {
+    // الحاوية الواحدة قد تظهر في أكثر من صف (فترات TRSHP): العدّ بالحاويات الفريدة لا بالصفوف
+    const uc = arr => new Set(arr.map(i => i["Container No."])).size;
     // ================================================
     // استبعاد الحالات: O/B Loc Type = TRUCK
     // ================================================
@@ -1548,37 +1550,37 @@ function renderAdvancedStats(data) {
     // ========== Flex String 01 ==========
     let flexTrueContainers = validData.filter(i => i["Flex String 01"] === "TRUE");
     let flexTrueExprtNet = flexTrueContainers.reduce((s, i) => s + (i["EXPRT Net"] || 0), 0);
-    let flexTrueCount = flexTrueContainers.length;
+    let flexTrueCount = uc(flexTrueContainers);
     
     let flexFalseContainers = validData.filter(i => i["Flex String 01"] === "FALSE");
     let flexFalseExprtNet = flexFalseContainers.reduce((s, i) => s + (i["EXPRT Net"] || 0), 0);
-    let flexFalseCount = flexFalseContainers.length;
+    let flexFalseCount = uc(flexFalseContainers);
     
     // ========== Dray Status ==========
     let exprtNoDray = validData.filter(i => (i["Dray Status"] || "") === "");
     let exprtNoDrayNet = exprtNoDray.reduce((s, i) => s + (i["EXPRT Net"] || 0), 0);
-    let exprtNoDrayCount = exprtNoDray.length;
+    let exprtNoDrayCount = uc(exprtNoDray);
     
     let exprtWithDray = validData.filter(i => (i["Dray Status"] || "") !== "");
     let exprtWithDrayNet = exprtWithDray.reduce((s, i) => s + (i["EXPRT Net"] || 0), 0);
-    let exprtWithDrayCount = exprtWithDray.length;
+    let exprtWithDrayCount = uc(exprtWithDray);
     
     // ========== Is OOG ==========
     let oogContainers = validData.filter(i => i["Is OOG"] === "true");
     let oogExprtNet = oogContainers.reduce((s, i) => s + (i["EXPRT Net"] || 0), 0);
-    let oogCount = oogContainers.length;
+    let oogCount = uc(oogContainers);
     
     // ========== Is Hazardous ==========
     let hazardousContainers = validData.filter(i => i["Is Hazardous"] === "true");
     let hazardousExprtNet = hazardousContainers.reduce((s, i) => s + (i["EXPRT Net"] || 0), 0);
-    let hazardousCount = hazardousContainers.length;
+    let hazardousCount = uc(hazardousContainers);
     
     // ========== إجمالي EXPRT بعد خصم Flex TRUE ==========
     let totalExprtNetAfterDeduction = totalExprtNet - flexTrueExprtNet;
     
     // ========== باقي الإحصائيات ==========
     let refrigeratedContainers = validData.filter(i => i["Is Refrigerated"] === "true");
-    let rfExprtDays = refrigeratedContainers.reduce((s, i) => s + (i["EXPRT Days"] || 0), 0);
+    let rfExprtDays = refrigeratedContainers.reduce((s, i) => s + (+i["EXPRT Days"] || 0), 0);
 // ===== 🆕 عدّ الحاويات الفريدة بدلاً من الصفوف =====
 let uniqueContainerSet = new Set(validData.map(item => item["Container No."]));
 let totalCount = uniqueContainerSet.size;
@@ -1599,8 +1601,8 @@ let size40Count = size40Unique.size;
     let size40TrshpNet = size40Containers.reduce((s, i) => s + (i["TRSHP Net"] || 0), 0);
     
     let refrigerated40 = refrigeratedContainers.filter(i => i["Size"]?.toString().startsWith("4"));
-    let refrigerated40Count = refrigerated40.length;
-    let refrigerated40Days = refrigerated40.reduce((s, i) => s + (i["EXPRT Days"] || 0), 0);
+    let refrigerated40Count = uc(refrigerated40);
+    let refrigerated40Days = refrigerated40.reduce((s, i) => s + (+i["EXPRT Days"] || 0), 0);
     
     // تفاصيل Dray Status حسب المقاس
     let size20NoDray = exprtNoDray.filter(i => i["Size"]?.toString().startsWith("2"));
@@ -1655,11 +1657,11 @@ let size40Count = size40Unique.size;
                     <div>📦 20 قدم: ${size20NoDrayNet} يوم</div>
                     <div>📦 40 قدم: ${size40NoDrayNet} يوم</div>
                     <div style="font-weight: bold; margin-top: 5px;">📐 OOG:</div>
-                    <div>📦 20 قدم: ${oog20Net} يوم (${oog20.length} حاوية)</div>
-                    <div>📦 40 قدم: ${oog40Net} يوم (${oog40.length} حاوية)</div>
+                    <div>📦 20 قدم: ${oog20Net} يوم (${uc(oog20)} حاوية)</div>
+                    <div>📦 40 قدم: ${oog40Net} يوم (${uc(oog40)} حاوية)</div>
                     <div style="font-weight: bold; margin-top: 5px;">⚠️ Hazardous:</div>
-                    <div>📦 20 قدم: ${hazardous20Net} يوم (${hazardous20.length} حاوية)</div>
-                    <div>📦 40 قدم: ${hazardous40Net} يوم (${hazardous40.length} حاوية)</div>
+                    <div>📦 20 قدم: ${hazardous20Net} يوم (${uc(hazardous20)} حاوية)</div>
+                    <div>📦 40 قدم: ${hazardous40Net} يوم (${uc(hazardous40)} حاوية)</div>
                 </div>
             </div>
             
@@ -1700,7 +1702,7 @@ let size40Count = size40Unique.size;
                 <div style="font-size: 22px; font-weight: bold;">${rfExprtDays}</div>
                 <div style="font-size: 9px;">للحاويات ثلاجه فقط</div>
                 <div style="margin-top: 8px; border-top: 1px solid rgba(255,255,255,0.3); font-size: 9px;">
-                    <div>📦 إجمالي العدد: ${refrigeratedContainers.length} حاوية</div>
+                    <div>📦 إجمالي العدد: ${uc(refrigeratedContainers)} حاوية</div>
                     <div>📦 40 قدم: ${refrigerated40Count} حاوية (${refrigerated40Days} يوم)</div>
                 </div>
             </div>
@@ -2308,6 +2310,10 @@ function processAndDisplay1() {
             
             let exNet = matchedExprt ? Math.max(0, exDays - Math.min(exDays, exFree)) : 0;
 
+            // أيام EXPRT تخص الحاوية كلها لا كل فترة TRSHP: تُعرض وتُحسب مرة واحدة (في آخر فترة)،
+            // وبقية صفوف الحاوية تبقى بلا EXPRT حتى لا تتكرر الأيام ولا تُضاعف في بطاقة المجموع
+            const showExprt = (i === periodsData.length - 1);
+
             let equipType = container.equipmentType;
             let sizeRaw = equipType.toString().trim();
             let size = sizeRaw.match(/^(\d+)/)?.[1] || "";
@@ -2348,12 +2354,12 @@ function processAndDisplay1() {
                 "TRSHP After Overlap": p.days - p.overlap,
                 "TRSHP Free": totalFreeDays,
                 "TRSHP Net": netForThisRow,
-                "EXPRT Start": exStart,
-                "EXPRT End": exEnd,
-                "EXPRT Days": exDays,
-                "EXPRT Free": exFree,
-                "EXPRT Net": exNet,
-                "Total Net": netForThisRow + exNet
+                "EXPRT Start": showExprt ? exStart : "—",
+                "EXPRT End": showExprt ? exEnd : "—",
+                "EXPRT Days": showExprt ? exDays : "—",
+                "EXPRT Free": showExprt ? exFree : 0,
+                "EXPRT Net": showExprt ? exNet : 0,
+                "Total Net": netForThisRow + (showExprt ? exNet : 0)
             });
         }
 
@@ -3837,7 +3843,7 @@ if (currentData7 && currentData7.length > 0) {
             let totalExprtNet = currentData1.reduce((s, i) => s + (i["EXPRT Net"] || 0), 0);
             statsData.push({
                 "التبويب": "TRSHP + EXPRT",
-                "عدد الحاويات": currentData1.length,
+                "عدد الحاويات": new Set(currentData1.map(i => i["Container No."])).size,
                 "إجمالي TRSHP": totalTrshpNet,
                 "إجمالي EXPRT": totalExprtNet,
                 "الإجمالي الكلي": totalTrshpNet + totalExprtNet
@@ -10773,7 +10779,7 @@ async function saveFileToGitHub() {
     const token = localStorage.getItem("github_token");
     if (!token) {
         console.warn("⚠️ لا يوجد GitHub Token.");
-        showUploadNotification("warning", "⚠️ لا يوجد توكن", "يرجى إعداد GitHub Token أولاً.");
+        if (Notify.isAdmin()) showUploadNotification("warning", "⚠️ لا يوجد توكن", "يرجى إعداد GitHub Token أولاً."); else showUploadNotification("warning", "الرفع غير متاح الآن", "الرفع غير مفعّل على هذا الجهاز. تواصل مع المدير.");
         return { success: false, error: "لا يوجد توكن" };
     }
     
@@ -10913,14 +10919,27 @@ async function saveFileToGitHub() {
             const which = target.sub ? `النسخة المعدّلة ${target.n}` : 'النسخة الأصلية';
             const hasPdf = (target.dirFiles || []).some(n => /\.pdf$/i.test(n));
             console.log(`⏭️ الملف مطابق لـ ${which} المحفوظة — لن تُنشأ نسخة جديدة`);
+            const meta = target.sub ? ((window._verIndex && window._verIndex[names.folderName]) || []).find(v => v.n === target.n) : null;
+            const det = [['مطابق لـ', which]];
+            if (meta && meta.t) det.push(['حُفظت في', new Date(meta.t).toLocaleString('ar-EG')]);
+            if (meta && meta.u) det.push(['بواسطة', meta.u]);
+            det.push(['الحجم', ((fileData.length * 3 / 4) / 1024).toFixed(1) + ' KB']);
+            let choice = 'close';
             try {
-                showUploadNotification("info", "الملف موجود بالفعل",
-                    `الملف «${newFileName}» موجود في الأرشيف بنفس البيانات تماماً (مطابق لـ ${which}). لم يُرفع شيء ولم تُنشأ نسخة جديدة.`);
-                setTimeout(() => { const n = document.getElementById("uploadNotification"); if (n && /موجود بالفعل/.test(n.textContent)) n.remove(); }, 15000);
+                choice = await Notify.dialog({
+                    type: 'info', title: 'الملف موجود بالفعل بنفس البيانات', chip: newFileName, details: det,
+                    note: 'لم يُرفع شيء ولم تُنشأ نسخة جديدة.',
+                    buttons: [{ label: '👁️ عرض في الأرشيف', value: 'view', cls: 'primary' }, { label: 'إغلاق', value: 'close', cls: 'ghost' }],
+                    dismissValue: 'close', focus: 'primary'
+                });
             } catch (e) { }
-            const f0 = document.getElementById("footerMsg");
-            if (f0) { f0.innerHTML = `ℹ️ الملف مطابق لـ<strong>${which}</strong> المحفوظة في الأرشيف — لم تُنشأ نسخة جديدة`; f0.style.color = "#17a2b8"; }
-            return { success: true, unchanged: true, sub: target.sub || '', hasPdf, dirFiles: target.dirFiles || [] };
+            {
+                if (choice === 'view' && typeof openFilteredArchive === 'function') { try { names.isFinalout ? openFilteredArchive(String(names.folderName), '') : openFilteredArchive(String(names.shipName), String(names.date || '')); } catch (e) { } }
+                const f0 = document.getElementById("footerMsg");
+                if (f0) { f0.innerHTML = `ℹ️ الملف مطابق لـ<strong>${which}</strong> المحفوظة في الأرشيف — لم تُنشأ نسخة جديدة`; f0.style.color = "#17a2b8"; }
+                window._uploadJob = null;
+                return { success: true, unchanged: true, sub: target.sub || '', hasPdf, dirFiles: target.dirFiles || [] };
+            }
         }
         const verSub = target.sub || '';
 
@@ -10928,6 +10947,13 @@ async function saveFileToGitHub() {
         const filePath = `archive/${names.folderName}/${verSub ? verSub + '/' : ''}${newFileName}`;
         
         console.log("📤 جاري رفع الملف إلى الأرشيف:", filePath);
+        const _isAdm = (() => { try { const u = typeof getCurrentUser === 'function' ? getCurrentUser() : null; return !!(u && u.role === 'admin'); } catch (e) { return false; } })();
+        const upJob = Notify.job('جاري حفظ ' + newFileName, [
+            { id: 'gh', label: 'ملف Excel → GitHub' }, ...(_isAdm ? [{ id: 'local', label: 'ملف Excel → الخادم المحلي' }] : []),
+            { id: 'info', label: 'سجل المستند' }, { id: 'index', label: 'تحديث الفهرس' }, { id: 'pdf', label: 'بيان التخزين PDF' }]);
+        upJob._doneTitle = verSub ? `تم الحفظ كنسخة معدّلة ${target.n}` : 'تم الحفظ في الأرشيف';
+        window._uploadJob = upJob;
+        setTimeout(() => { try { if (window._uploadJob === upJob && upJob.has('pdf') && upJob.el.querySelector('.nf-step:last-child .nf-spin')) { upJob.step('pdf', 'skip', 'لم يُنشأ'); upJob.settle(); } } catch (e) { } }, 90000);
         
         const footer = document.getElementById("footerMsg");
         if (footer) {
@@ -10943,10 +10969,14 @@ async function saveFileToGitHub() {
                 if (localResult.success) {
                     localSuccess = true;
                     console.log("✅ [المحلي] تم النسخ إلى:", localResult.path);
-                }
+                    upJob.step('local', 'ok');
+                } else upJob.step('local', 'warn', localResult.error || 'فشل', () => uploadToLocalServer(names.folderName, newFileName, fileData, verSub).then(r => !!(r && r.success)));
             } catch (e) {
                 console.warn("⚠️ [المحلي] فشل الرفع:", e.message);
+                upJob.step('local', 'warn', e.message, () => uploadToLocalServer(names.folderName, newFileName, fileData, verSub).then(r => !!(r && r.success)));
             }
+        } else {
+            upJob.step('local', 'skip', 'الخادم المحلي غير متاح');
         }
 
         // ===== 9. رفع الملف إلى GitHub (التحقق من الوجود) =====
@@ -10975,8 +11005,8 @@ async function saveFileToGitHub() {
         // ===== 10. رفع الملف إلى GitHub =====
         const body = {
             message: existingSha 
-                ? `Update ${newFileName} in Archive - ${new Date().toLocaleString()}` 
-                : `Upload ${newFileName} to Archive - ${new Date().toLocaleString()}`,
+                ? `Update ${newFileName} in Archive - ${new Date().toLocaleString()}${window._commitBy ? window._commitBy() : ''}` 
+                : `Upload ${newFileName} to Archive - ${new Date().toLocaleString()}${window._commitBy ? window._commitBy() : ''}`,
             content: fileData,
             branch: GITHUB_BRANCH
         };
@@ -11002,6 +11032,7 @@ async function saveFileToGitHub() {
         const fileUrl = result.content.html_url;
         
         console.log("✅ تم الرفع إلى الأرشيف بنجاح:", fileUrl);
+        upJob.step('gh', 'ok');
         
         // ===== 11. تحديث _info.json في الأرشيف =====
         if (typeof updateArchiveInfo === 'function') {
@@ -11013,17 +11044,19 @@ async function saveFileToGitHub() {
                     _event: { file: (verSub ? verSub + '/' : '') + newFileName, a: existingSha ? 'replace' : 'add' },
                     ...(verSub ? { _version: { n: target.n, file: newFileName } } : {})
                 }, names.lineId);
+                upJob.step('info', 'ok');
             } catch (e) {
                 console.warn("⚠️ فشل تحديث _info.json:", e.message);
+                upJob.step('info', 'warn', e.message);
             }
-        }
+        } else upJob.step('info', 'skip');
         
 		        // 🆕 تحديث الفهرس ومسح الذاكرة المؤقتة
         if (typeof generateAndSaveIndexFromTree === 'function') {
-            await generateAndSaveIndexFromTree();
+            try { await generateAndSaveIndexFromTree(); upJob.step('index', 'ok'); } catch (e) { upJob.step('index', 'warn', e.message, () => generateAndSaveIndexFromTree().then(() => true)); }
             localStorage.removeItem('archive_index_cache');
             localStorage.removeItem('archive_index_time');
-        }
+        } else upJob.step('index', 'skip');
 
 		
         // ===== 12. عرض النتيجة =====
@@ -11032,12 +11065,7 @@ async function saveFileToGitHub() {
             footer.style.color = "#28a745";
         }
         
-        showUploadNotification(
-            "success",
-            "تم الحفظ في الأرشيف بنجاح",
-            `تم حفظ الملف:\n${newFileName}\nفي مجلد: ${names.folderName}${verSub ? `\n🗂️ حُفظ كنسخة معدّلة (النسخة ${target.n}) — النسخة الأصلية باقية` : ''}\n(المحلي: ${localSuccess ? '✅' : '❌'} | GitHub: ✅)`,
-            fileUrl
-        );
+        upJob.settle();
         
         return { success: true, url: fileUrl, fileName: newFileName, sub: verSub, n: target.n };
         
@@ -11046,14 +11074,15 @@ async function saveFileToGitHub() {
         
         const footer = document.getElementById("footerMsg");
         if (footer) {
-            footer.innerHTML = `❌ فشل حفظ الملف في الأرشيف: ${error.message}`;
+            footer.innerHTML = `❌ فشل حفظ الملف في الأرشيف: ${Notify.friendly(error, "حاول مرة أخرى")}`;
             footer.style.color = "#dc3545";
         }
         
+        try { if (window._uploadJob) { window._uploadJob.close(); window._uploadJob = null; } } catch (e) { }
         showUploadNotification(
             "error",
             "فشل الحفظ",
-            `تعذّر حفظ الملف في الأرشيف.\n\nالسبب: ${error.message}`
+            `تعذّر حفظ الملف في الأرشيف.\n\n` + (Notify.isAdmin() ? `السبب: ${error.message}` : 'حاول مرة أخرى، وإن تكرر الأمر أبلغ المدير.')
         );
         
         if (error.message.includes("Bad credentials") || error.message.includes("401")) {
@@ -11678,10 +11707,10 @@ async function downloadSelectedGitHubFile() {
         _downloadingFromGitHub = false;
         
         if (footer) {
-            footer.innerHTML = `❌ فشل التحميل: ${error.message}`;
+            footer.innerHTML = `❌ فشل التحميل: ${Notify.friendly(error, "حاول مرة أخرى")}`;
             footer.style.color = "#dc3545";
         }
-        alert(`❌ فشل التحميل: ${error.message}`);
+        alert(`❌ فشل التحميل: ${Notify.friendly(error, "حاول مرة أخرى، وإن تكرر الأمر أبلغ المدير.")}`);
     }
 }
 
@@ -11774,11 +11803,11 @@ function updateTokenButtonVisibility() {
 // ============================================================
 // 🔑 إعداد التوكن
 // ============================================================
-function setupGitHubToken() {
+async function setupGitHubToken() {
     let currentToken = localStorage.getItem("github_token") || "";
     
     if (currentToken) {
-        if (!confirm("يوجد رمز محفوظ حالياً.\nهل تريد استبداله؟")) return;
+        if (!(await Notify.confirm({ title: 'رمز GitHub', body: 'يوجد رمز محفوظ حالياً. هل تريد استبداله؟', okText: 'استبدال', cancelText: 'إلغاء' }))) return;
     }
     
     let token = prompt("الصق GitHub Personal Access Token هنا:\n\n(يبدأ بـ github_pat_ أو ghp_)");
@@ -11815,108 +11844,9 @@ document.addEventListener("DOMContentLoaded", function() {
 // 🔔 دالة إظهار الإشعارات (نجاح / فشل / تحذير)
 // ============================================================
 function showUploadNotification(type, title, message, linkUrl) {
-    // إزالة أي إشعار موجود
-    let existing = document.getElementById("uploadNotification");
-    if (existing) existing.remove();
-    
-    // الألوان حسب النوع
-    let colors = {
-        success: { bg: "#28a745", icon: "✅" },
-        error:   { bg: "#dc3545", icon: "❌" },
-        warning: { bg: "#ffc107", icon: "⚠️" },
-        info:    { bg: "#17a2b8", icon: "ℹ️" }
-    };
-    
-    let c = colors[type] || colors.info;
-    
-    // بناء الإشعار
-    let notif = document.createElement("div");
-    notif.id = "uploadNotification";
-    notif.style.cssText = `
-        position: fixed;
-        top: 20px;
-        right: 20px;
-        min-width: 320px;
-        max-width: 500px;
-        background: white;
-        border-radius: 12px;
-        box-shadow: 0 8px 30px rgba(0,0,0,0.25);
-        z-index: 999999;
-        overflow: hidden;
-        animation: slideIn 0.3s ease-out;
-        direction: rtl;
-        font-family: 'Segoe UI', Tahoma, sans-serif;
-    `;
-    
-    // الرأس
-    let header = document.createElement("div");
-    header.style.cssText = `
-        background: ${c.bg};
-        color: white;
-        padding: 12px 18px;
-        font-weight: bold;
-        font-size: 15px;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-    `;
-    header.innerHTML = `
-        <span>${c.icon} ${title}</span>
-        <span style="cursor:pointer;font-size:22px;line-height:1;" onclick="this.closest('#uploadNotification').remove()">×</span>
-    `;
-    
-    // المحتوى
-    let body = document.createElement("div");
-    body.style.cssText = `
-        padding: 15px 18px;
-        font-size: 13px;
-        color: #333;
-        line-height: 1.6;
-        white-space: pre-line;
-    `;
-    body.textContent = message;
-    
-    // رابط GitHub (اختياري)
-    if (linkUrl) {
-        let linkDiv = document.createElement("div");
-        linkDiv.style.cssText = "margin-top: 10px; padding-top: 10px; border-top: 1px solid #eee;";
-        linkDiv.innerHTML = `
-            <a href="${linkUrl}" target="_blank" style="
-                display: inline-block;
-                background: ${c.bg};
-                color: white;
-                padding: 8px 16px;
-                border-radius: 6px;
-                text-decoration: none;
-                font-weight: bold;
-                font-size: 12px;
-            ">🔗 فتح الملف على GitHub</a>
-        `;
-        body.appendChild(linkDiv);
-    }
-    
-    // شريط التقدم
-    let progress = document.createElement("div");
-    progress.style.cssText = `
-        height: 4px;
-        background: ${c.bg};
-        width: 100%;
-        animation: progressBar 5s linear forwards;
-    `;
-    
-    notif.appendChild(header);
-    notif.appendChild(body);
-    notif.appendChild(progress);
-    
-    document.body.appendChild(notif);
-    
-    // إزالة تلقائية بعد 5 ثوان
-    setTimeout(() => {
-        if (notif && notif.parentNode) {
-            notif.style.animation = "slideOut 0.3s ease-in";
-            setTimeout(() => notif.remove(), 300);
-        }
-    }, 5000);
+    // 🔔 يعتمد على المكوّن الموحّد Notify (notify.js)
+    const actions = linkUrl ? [{ label: '🔗 فتح الملف', fn: () => window.open(linkUrl, '_blank') }] : [];
+    return Notify.toast(type, title, message, { actions, ms: type === 'error' ? 12000 : undefined });
 }
 
 // ============================================================
@@ -12073,6 +12003,21 @@ async function finaloutAfterUpload(result) {
 }
 
 async function autoGenerateAndArchiveFullPDF() {
+    const job = window._uploadJob;
+    if (job && job.has('pdf')) job.step('pdf', 'pending');
+    window._lastPdfOk = 0;
+    let err = '';
+    try { await _autoGenerateAndArchiveFullPDFCore(); } catch (e) { err = e.message || String(e); }
+    if (job && job.has('pdf')) {
+        const retry = () => autoGenerateAndArchiveFullPDF().then(() => !!window._lastPdfOk);
+        if (window._lastPdfOk) job.step('pdf', 'ok');
+        else job.step('pdf', 'warn', err || 'لم يُنشأ (راجع Console)', retry);
+        job.settle();
+        if (window._uploadJob === job) window._uploadJob = null;
+    }
+}
+
+async function _autoGenerateAndArchiveFullPDFCore() {
     if (typeof window.jspdf === 'undefined' || typeof window.html2canvas === 'undefined') {
         console.warn("⏳ جاري تحميل مكتبات PDF...");
         return;
@@ -12339,7 +12284,7 @@ async function autoGenerateAndArchiveFullPDF() {
                 footer.innerHTML = `✅ تم حفظ تقرير PDF الشامل في الأرشيف: <strong>${fileName}</strong>`;
                 footer.style.color = "#28a745";
             }
-            if (typeof showUploadNotification === 'function') {
+            if (!window._uploadJob && typeof showUploadNotification === 'function') {   // أثناء الرفع التلقائي تكفي خطوة PDF في إشعار الرفع
                 showUploadNotification("success", "تم إنشاء PDF", `تم حفظ التقرير باسم: ${fileName}`);
             }
         } else {
