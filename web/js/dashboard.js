@@ -38,7 +38,7 @@
 (function () {
     const esc = v => (typeof escapeHtml === 'function' ? escapeHtml(v) : String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
     const $ = (s, r) => (r || document).querySelector(s);
-    const fmtSize = b => b >= 1073741824 ? (b / 1073741824).toFixed(2) + ' GB' : b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+    const fmtSize = b => !b ? '0 KB' : b >= 1073741824 ? (b / 1073741824).toFixed(2) + ' GB' : b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
     const fmtDate = d => { try { return new Date(d).toLocaleDateString('ar-EG', { year: 'numeric', month: 'short', day: 'numeric' }); } catch (e) { return d; } };
     const ago = d => { if (!d) return '—'; const n = Math.floor((Date.now() - new Date(d)) / 864e5); return n <= 0 ? 'اليوم' : n === 1 ? 'أمس' : `منذ ${n} يوم`; };
     const COLORS = ['#0e7490', '#14b8a6', '#f59e0b', '#8b5cf6', '#ef4444', '#64748b'];
@@ -58,6 +58,38 @@
         return file.modified ? new Date(file.modified).toISOString().slice(0, 10) : null;
     };
 
+    // ---------- المرشّح الزمني (اليوم / الأسبوع / الشهر / العام / فترة محددة) ----------
+    const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    let RANGE = { mode: 'all', from: '', to: '', by: 'file' };
+    try { const r = JSON.parse(localStorage.getItem('dvRange') || 'null'); if (r && /^(all|day|week|month|year|custom)$/.test(r.mode)) RANGE = { mode: r.mode, from: r.from || '', to: r.to || '', by: r.by === 'added' ? 'added' : 'file' }; } catch (e) { }
+    // يرجع {from,to} بصيغة YYYY-MM-DD (شاملة الطرفين) أو null عند «الكل»؛ الأسبوع يبدأ السبت
+    function rangeBounds() {
+        const now = new Date(), t = ymd(now);
+        if (RANGE.mode === 'day') return { from: t, to: t };
+        if (RANGE.mode === 'week') { const s = new Date(now); s.setDate(s.getDate() - ((s.getDay() + 1) % 7)); return { from: ymd(s), to: t }; }
+        if (RANGE.mode === 'month') return { from: t.slice(0, 7) + '-01', to: t };
+        if (RANGE.mode === 'year') return { from: t.slice(0, 4) + '-01-01', to: t };
+        if (RANGE.mode === 'custom' && (RANGE.from || RANGE.to)) {
+            let a = RANGE.from || '0000-01-01', b = RANGE.to || '9999-12-31';
+            if (a > b) { const x = a; a = b; b = x; }
+            return { from: a, to: b };
+        }
+        return null;
+    }
+    const inRange = (d, rb) => !rb || (!!d && d >= rb.from && d <= rb.to);
+    const RANGE_NAMES = { all: 'كل الفترات', day: 'اليوم', week: 'الأسبوع الحالي', month: 'الشهر الحالي', year: 'العام الحالي', custom: 'فترة محددة' };
+
+    // نشاط حسب اليوم عند فترة قصيرة (≤ 62 يوماً)، وإلا حسب الشهر
+    function activity(files, rb) {
+        let span = 9999;
+        if (rb) span = Math.round((new Date(rb.to + 'T00:00') - new Date(rb.from + 'T00:00')) / 864e5) + 1;
+        const daily = !!rb && span <= 62;
+        const m = {};
+        files.forEach(f => { const dd = f.rdate || f.date; if (dd) { const k = daily ? dd : dd.slice(0, 7); m[k] = (m[k] || 0) + 1; } });
+        const keep = daily ? 62 : (rb ? 12 : 6);
+        const byMonth = Object.entries(m).sort().slice(-keep).map(([name, value]) => ({ name, value, label: daily ? name.slice(5) : name.slice(2) }));
+        return { byMonth, actTitle: daily ? '📅 النشاط اليومي' : '📅 النشاط الشهري' };
+    }
     function analyze(localFolders, ghFolders) {
         const map = new Map();
         const add = (folders, key) => (folders || []).forEach(f => (f.files || []).forEach(x => {
@@ -65,11 +97,17 @@
             const k = f.name + '/' + x.name;
             const r = map.get(k) || { folder: f.name, name: x.name, size: 0, url: null, local: false, gh: false, date: null };
             r[key] = true; r.size = r.size || x.size || 0; r.date = r.date || dateOf(f, x);
+            const ad = x.added || (key === 'local' && x.modified ? new Date(x.modified).toISOString() : null);   // تاريخ الإضافة: من GitHub (سجل _info) وإلا تاريخ ملف الخادم المحلي
+            if (ad && (!r.added || key === 'gh')) r.added = ad;
             if (key === 'local' || !r.url) r.url = x.download_url || r.url;
             map.set(k, r);
         }));
         add(ghFolders, 'gh'); add(localFolders, 'local');
-        const files = [...map.values()];
+        const rb = rangeBounds();
+        const all = [...map.values()];
+        // التاريخ المعتمد للتصفية: تاريخ الإضافة (إن وُجد، وإلا تاريخ الملف) أو تاريخ الملف
+        all.forEach(f => { f.rdate = RANGE.by === 'added' && f.added ? ymd(new Date(f.added)) : f.date; });
+        const files = all.filter(f => inRange(f.rdate, rb));   // بلا تاريخ ← يُستبعد عند تفعيل مرشّح زمني
         const tally = (fn, n) => Object.entries(files.reduce((m, f) => { const k = fn(f); m[k] = (m[k] || 0) + 1; return m; }, {}))
             .sort((a, b) => b[1] - a[1]).slice(0, n).map(([name, value]) => ({ name, value }));
         const folders = {};
@@ -81,7 +119,7 @@
             latest: ships[0] || null, recent: byDate.slice(0, 8),
             byLine: tally(f => lineOf(f.name) || '—', 8),
             byType: tally(f => (f.name.split('.').pop() || '—').toUpperCase(), 5),
-            byMonth: Object.entries(files.reduce((m, f) => { if (f.date) { const k = f.date.slice(0, 7); m[k] = (m[k] || 0) + 1; } return m; }, {})).sort().slice(-6).map(([name, value]) => ({ name, value })),
+            ...activity(files, rb),
             sync: { both: files.filter(f => f.local && f.gh).length, localOnly: files.filter(f => f.local && !f.gh).length, ghOnly: files.filter(f => f.gh && !f.local).length }
         };
     }
@@ -112,7 +150,7 @@
     function vbars(items) {
         if (!items.length) return '<div class="dv-empty">لا توجد بيانات</div>';
         const max = Math.max(...items.map(i => i.value), 1);
-        return `<div class="dv-cols">${items.map(i => `<div class="c"><b>${i.value}</b><i style="height:${Math.max(6, i.value / max * 100)}%"></i><span>${esc(i.name.slice(2))}</span></div>`).join('')}</div>`;
+        return `<div class="dv-cols">${items.map(i => `<div class="c"><b>${i.value}</b><i style="height:${Math.max(6, i.value / max * 100)}%"></i><span>${esc(i.label || i.name.slice(2))}</span></div>`).join('')}</div>`;
     }
     function donut(items, centerLabel) {
         const sum = items.reduce((a, i) => a + i.value, 0);
@@ -129,7 +167,10 @@
 
     function render(d, st) {
         const L = d.latest, s = d.sync;
-        $('#dvBody').innerHTML = `
+        // فترة بلا ملفات: تبقى الشاشة بكامل تصميمها بأصفار، مع سطر تنبيه خفيف
+        const emptyNote = (!d.total && rangeBounds())
+            ? `<div class="dv-zero">ℹ️ لا توجد ملفات ${RANGE.by === 'added' ? 'أُضيفت' : 'بتاريخ تقرير'} في هذه الفترة <button type="button" id="dvEmpAll">عرض كل الفترات</button></div>` : '';
+        $('#dvBody').innerHTML = `${emptyNote}
         <div class="dv-kpis">
             ${kpi('📁', 'إجمالي الملفات', d.total, `${d.ships.length} سفينة`, '#0e7490')}
             ${kpi('🚢', 'آخر سفينة', L ? esc(L.name.split('_')[0]) : '—', L && L.date ? fmtDate(L.date) + ' · ' + ago(L.date) : '', '#14b8a6')}
@@ -139,7 +180,7 @@
 
         <div class="dv-grid g3">
             <div class="dv-card"><h3>🏷️ حسب الخط الملاحي</h3>${hbars(d.byLine)}</div>
-            <div class="dv-card"><h3>📅 النشاط الشهري</h3>${vbars(d.byMonth)}</div>
+            <div class="dv-card"><h3>${d.actTitle}</h3>${vbars(d.byMonth)}</div>
             <div class="dv-card"><h3>🗂️ نوع الملفات</h3>${donut(d.byType, 'ملف')}</div>
         </div>
         <div class="dv-grid g2">
@@ -154,6 +195,7 @@
             <div class="dv-card"><h3>🕘 آخر الملفات</h3>
                 ${d.recent.length ? `<ul class="dv-list">${d.recent.map(f => row(f, true)).join('')}</ul>` : '<div class="dv-empty">لا توجد ملفات</div>'}</div>
         </div>${extrasHtml()}`;
+        const ea = $('#dvEmpAll'); if (ea) ea.onclick = () => { RANGE.mode = 'all'; rangeChanged(); };
         bindExtras(d);
     }
 
@@ -171,6 +213,7 @@
     function scanCard(entries, when) {
         const body = $('#dvScanBody'); if (!body) return;
         if (!isAdm()) entries = (entries || []).filter(e => (e.files || []).some(canSee));   // المشاهد يرى سجلات خطوطه فقط
+        { const rb = rangeBounds(); if (rb) entries = (entries || []).filter(e => inRange(e.t ? ymd(new Date(e.t)) : '', rb)); }   // نفس المرشّح الزمني
         if (!entries.length) { body.innerHTML = '<div class="dv-empty">لا توجد عمليات مسح مسجّلة بعد</div>'; return; }
         const docs = e => (e.files || []).length || 1, now = Date.now(), within = d => entries.filter(e => now - new Date(e.t).getTime() <= d * 86400000);
         const sum = (a, f) => a.reduce((x, e) => x + f(e), 0), cnt = (key) => Object.entries(entries.reduce((m, e) => { const k = key(e) || '—'; m[k] = (m[k] || 0) + docs(e); return m; }, {})).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([name, value]) => ({ name, value }));
@@ -243,6 +286,40 @@
         clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 7000);
     }
 
+
+    function rangeChanged() {
+        try { localStorage.setItem('dvRange', JSON.stringify(RANGE)); } catch (e) { }
+        buildRangeBar();
+        if (CUR && (CUR.local || CUR.gh)) paintState(CUR); else loadDash();
+    }
+    let RG_COLLAPSED = false;
+    try { RG_COLLAPSED = localStorage.getItem('dvRangeCol') === '1'; } catch (e) { }
+    function buildRangeBar() {
+        const box = $('#dvRange'); if (!box) return;
+        const rb = rangeBounds();
+        const byTxt = RANGE.by === 'added' ? 'تاريخ الإضافة' : 'تاريخ الملف';
+        const sum = rb ? RANGE_NAMES[RANGE.mode] + ' · ' + fmtDate(rb.from) + (rb.from === rb.to ? '' : ' ← ' + (rb.to === '9999-12-31' ? 'اليوم' : fmtDate(rb.to))) + ' · ' + byTxt : 'كل الفترات';
+        const save = () => { try { localStorage.setItem('dvRange', JSON.stringify(RANGE)); } catch (e) { } };
+        if (RG_COLLAPSED) {
+            box.innerHTML = `<div class="rg-bar col" title="اضغط لإظهار خيارات الفترة"><span class="rg-ttl">🗓️ الفترة</span><span class="rg-sum">${esc(sum)}</span><button type="button" class="rg-tog" aria-label="إظهار">▾</button></div>`;
+            box.firstChild.onclick = () => { RG_COLLAPSED = false; try { localStorage.setItem('dvRangeCol', '0'); } catch (e) { } buildRangeBar(); };
+            return;
+        }
+        const M = [['all', 'الكل'], ['day', 'اليوم'], ['week', 'الأسبوع'], ['month', 'الشهر'], ['year', 'العام'], ['custom', 'محددة']];
+        box.innerHTML = `<div class="rg-bar">
+            <span class="rg-ttl">🗓️ الفترة</span><button type="button" class="rg-tog" id="rgTog" title="طيّ" aria-label="طيّ">▴</button>
+            <span class="rg-seg">${M.map(m => `<button type="button" data-m="${m[0]}" class="${RANGE.mode === m[0] ? 'on' : ''}">${m[1]}</button>`).join('')}</span>
+            ${RANGE.mode === 'custom' ? `<span class="rg-dates">من <input type="date" id="rgFrom" value="${esc(RANGE.from)}"> إلى <input type="date" id="rgTo" value="${esc(RANGE.to)}"></span>` : ''}
+            <span class="rg-seg" title="التاريخ المعتمد في التصفية"><button type="button" data-by="file" class="${RANGE.by === 'file' ? 'on' : ''}" title="التاريخ الموجود في اسم الملف">تاريخ الملف</button><button type="button" data-by="added" class="${RANGE.by === 'added' ? 'on' : ''}" title="تاريخ إضافته للأرشيف؛ الملفات القديمة بلا سجل تعود لتاريخ الملف">تاريخ الإضافة</button></span>
+            <span class="rg-sum">${esc(sum)}</span></div>`;
+        const apply = rangeChanged;
+        box.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { RANGE.mode = b.dataset.m; apply(); });
+        box.querySelectorAll('[data-by]').forEach(b => b.onclick = () => { RANGE.by = b.dataset.by; apply(); });
+        const f = $('#rgFrom'), t = $('#rgTo');
+        if (f) f.onchange = () => { RANGE.from = f.value; apply(); };
+        if (t) t.onchange = () => { RANGE.to = t.value; apply(); };
+        $('#rgTog').onclick = () => { RG_COLLAPSED = true; try { localStorage.setItem('dvRangeCol', '1'); } catch (e) { } buildRangeBar(); };
+    }
     function paintState(S) {
         const body = $('#dvBody'), pill = (label, done, ok) => `<span class="dv-pill ${done && ok ? 'ok' : 'bad'}">${label} ${!done ? 'جاري الفحص…' : ok ? 'متصل' : 'غير متصل'}</span>`;
         if (!body) return;
@@ -326,12 +403,12 @@
     }
 
     // ---------- تلوين كل الأزرار بتدرجات مختلفة (ثابتة لكل زر حسب نصه وموضعه) ----------
-    const SKIP = /\b(delete-btn|edit-btn|tab-btn|sb-item|tb-chip)\b/;
+    const SKIP = /\b(delete-btn|edit-btn|tab-btn|sb-item|tb-chip|rg-tog)\b/;
     function colorize() {
         const app = document.getElementById('appContainer');
         if (!app) return;
         app.querySelectorAll('button, .file-label').forEach(b => {
-            if (b.dataset.bx !== undefined || SKIP.test(b.className) || b.id === 'logoutBtn' || b.closest('#sidebar, #toolbar')) return;
+            if (b.dataset.bx !== undefined || SKIP.test(b.className) || b.id === 'logoutBtn' || b.closest('#sidebar, #toolbar, .dv-rng')) return;
             const txt = (b.textContent || '').trim();
             let h = 7;
             for (let i = 0; i < txt.length; i++) h = (h * 31 + txt.charCodeAt(i)) % 9973;
@@ -449,7 +526,7 @@
 
         const view = document.createElement('section');
         view.id = 'dashView';
-        view.innerHTML = '<div class="dv-head"><div><h2>لوحة المؤشرات</h2><p id="dvSub">نظرة شاملة على الأرشيف المحلي وGitHub</p></div><div class="dv-tools"><span id="dvStatus"></span><button class="dv-btn" id="dvRefresh">🔄 تحديث</button></div></div><div id="dvBody"></div>';
+        view.innerHTML = '<div class="dv-head"><div><h2>لوحة المؤشرات</h2><p id="dvSub">نظرة شاملة على الأرشيف المحلي وGitHub</p></div><div class="dv-tools"><span id="dvStatus"></span><button class="dv-btn" id="dvRefresh">🔄 تحديث</button></div></div><div id="dvRange" class="dv-rng"></div><div id="dvBody"></div>';
         const header = $('#appContainer .header');
         header.parentNode.insertBefore(view, header.nextSibling);
         buildToolbar(header);
@@ -464,9 +541,10 @@
             else if (b.dataset.go === 'users') { if (window.openUsersAdmin) window.openUsersAdmin(); }
             else if (b.dataset.go === 'archive') { const a = $('#archiveBtn') || document.querySelector('button[id*="rchive"]:not(#createArchiveBtn)'); if (a) a.click(); else alert('زر الأرشيف غير متاح لحسابك.'); }
         });
-        $('#sbLogout').onclick = () => { if (confirm('تسجيل الخروج؟')) logout(); };
+        $('#sbLogout').onclick = () => { Notify.confirm({ title: 'تسجيل الخروج', body: 'هل تريد تسجيل الخروج؟', okText: 'خروج', cancelText: 'البقاء' }).then(ok => { if (ok) logout(); }); };
         if (!(user.role === 'admin')) $('#dvSub').textContent = 'إحصائيات السفن والملفات الخاصة بك';
         $('#dvRefresh').onclick = loadDash;
+        buildRangeBar();
         loadDash();
     }
 

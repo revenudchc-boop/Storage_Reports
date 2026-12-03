@@ -207,7 +207,7 @@ label.f{display:block;font-size:12px;font-weight:600;color:var(--mu);margin-bott
         const c = b.closest('.ua-card'), i = +c.dataset.i, u = users[i], a = b.dataset.a;
         if (a === 'toggle') { if (e.target.closest('.ua-b') && !b.classList.contains('btn')) return; u._open = !u._open; return rerenderCard(i); }
         if (a === 'eye') { const inp = b.parentElement.querySelector('input'); const show = inp.type === 'password'; inp.type = show ? 'text' : 'password'; b.innerHTML = ic(show ? 'eyeoff' : 'eye', 17); return; }
-        if (a === 'del') { if (confirm('حذف المستخدم «' + (u.username || u.fullName || '') + '»؟')) { users.splice(i, 1); render(); } return; }
+        if (a === 'del') { Notify.confirm({ danger: true, title: 'حذف مستخدم', body: 'سيتم حذف المستخدم من القائمة (يُطبَّق عند توليد الملف ورفعه).', chip: String(u.username || u.fullName || ''), okText: '🗑️ حذف' }).then(ok => { if (ok) { users.splice(i, 1); render(); } }); return; }
         if (a === 'pv') u.perms = []; else if (a === 'pso') u.perms = ['scan', 'upload']; else if (a === 'pall') u.perms = ['scan', 'upload', 'delete'];
         rerenderKeep(i);
     }
@@ -243,7 +243,7 @@ label.f{display:block;font-size:12px;font-weight:600;color:var(--mu);margin-bott
         }
         if (!out.some(o => o.role === 'admin' && o.status === 'active')) throw new Error('يجب أن يبقى مدير واحد مفعّل على الأقل وإلا لن يستطيع أحد إدارة المستخدمين');
         const mine = out.find(o => o.username.toLowerCase() === String(me.username).toLowerCase());
-        if (!mine || mine.role !== 'admin' || mine.status !== 'active') { if (!confirm('⚠️ حسابك الحالي («' + me.username + '») لن يبقى مديراً مفعّلاً بعد هذا التعديل. متابعة؟')) throw new Error('أُلغي الإنشاء'); }
+        if (!mine || mine.role !== 'admin' || mine.status !== 'active') { if (!(await Notify.confirm({ danger: true, icon: '⚠️', title: 'تنبيه: حسابك سيفقد صلاحية الإدارة', body: 'حسابك الحالي لن يبقى مديراً مفعّلاً بعد هذا التعديل.', chip: String(me.username), okText: 'متابعة رغم ذلك' }))) throw new Error('أُلغي الإنشاء'); }
         return JSON.stringify({ users: out }, null, 2) + '\n';
     }
     async function generate() {
@@ -301,7 +301,7 @@ label.f{display:block;font-size:12px;font-weight:600;color:var(--mu);margin-bott
         document.addEventListener('keydown', onKey, true);
         host.addEventListener('mousedown', e => { host._down = e.composedPath()[0] === host; });
         host.addEventListener('click', e => { if (e.composedPath()[0] === host && host._down) close(); });
-        $('#uaClose').onclick = close; $('#uaReload').onclick = () => { if (confirm('إعادة الجلب تلغي تعديلاتك غير المنسوخة. متابعة؟')) loadCurrent(); };
+        $('#uaClose').onclick = close; $('#uaReload').onclick = () => { Notify.confirm({ title: 'إعادة الجلب', body: 'إعادة الجلب تلغي تعديلاتك غير المنسوخة. متابعة؟', okText: 'إعادة الجلب' }).then(ok => { if (ok) loadCurrent(); }); };
         $('#uaAdd').onclick = () => {
             users.push({ id: Math.max(0, ...users.map(u => +u.id || 0)) + 1, username: '', password: '', fullName: '', role: 'viewer', lineIds: ['*'], status: 'active', createdAt: new Date().toISOString().slice(0, 10), perms: [], _open: true });
             $('#uaSearch').value = ''; render(); const last = root.querySelector('.ua-card:last-child'); last.scrollIntoView({ block: 'center' }); last.querySelector('input[data-k=username]').focus();

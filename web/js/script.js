@@ -1,3 +1,20 @@
+// احتياط: إن لم يُحمَّل web/js/notify.js (ملف ناقص على الخادم) يعمل البرنامج بنوافذ المتصفح العادية بدل أن يتوقف الرفع
+if (typeof window.Notify === 'undefined') {
+    console.warn('⚠️ web/js/notify.js غير محمّل — استُعمل بديل مبسّط. ارفع الملف web/js/notify.js مع بقية الملفات.');
+    (function () {
+        const isAdm = () => { try { const u = typeof getCurrentUser === 'function' ? getCurrentUser() : null; return !!(u && u.role === 'admin'); } catch (e) { return false; } };
+        window.Notify = {
+            isAdmin: isAdm,
+            friendly: (e, f) => isAdm() ? ((e && e.message) || f) : f,
+            toast: (type, title, msg) => { console.log('[' + type + '] ' + title + (msg ? ' — ' + msg : '')); if (type === 'error') { try { alert(title + (msg ? '\n' + msg : '')); } catch (e) { } } },
+            confirm: o => Promise.resolve(window.confirm((o && (o.message || o.title)) || '')),
+            dialog: o => { try { alert(((o && o.title) || '') + (o && o.message ? '\n' + o.message : '')); } catch (e) { } return Promise.resolve('close'); },
+            job: () => ({ el: null, has: () => false, step: () => { }, settle: () => { }, close: () => { }, _doneTitle: '' }),
+            undo: () => { }, installAlert: () => { }, installCenter: () => { }, getLog: () => [],
+            esc: v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+        };
+    })();
+}
 let currentData1 = [];
 let currentData2 = [];
 let currentData3 = [];

@@ -172,7 +172,7 @@ if (!names.isFinalout &&
             }
 
             const body = {
-                message: existingSha ? `Update ${reportFileName}` : `Archive ${reportFileName}`,
+                message: (existingSha ? `Update ${reportFileName}` : `Archive ${reportFileName}`) + window._commitBy(),
                 content: fileData,
                 branch: GH_BRANCH
             };
@@ -279,7 +279,7 @@ async function readArchiveFolderState(folder) {
     return out;
 }
 // يقرر أين يُحفظ الملف: الأصل (جديد) | نسخة معدلة vN | لا شيء (مطابق لنسخة محفوظة)
-async function resolveArchiveTarget(folder, fileName, base64Data) {
+async function resolveArchiveTarget(folder, fileName, base64Data, force) {
     const state = await readArchiveFolderState(folder);
     const sha = gitBlobShaOfBase64(base64Data);
     const vRe = /^_versions\/v(\d+)\/(.+)$/;
@@ -290,6 +290,7 @@ async function resolveArchiveTarget(folder, fileName, base64Data) {
         else if (e.path === fileName) { hasRoot = true; if (e.sha && e.sha === sha) match = e; }
     });
     const dirOf = p => (vRe.exec(p) ? p.replace(/\/[^\/]+$/, '') : '');
+    if (match && force) { const n2 = maxN + 1; return { unchanged: false, sub: `_versions/v${n2}`, n: n2, forced: true }; }
     if (match) {
         const sub = dirOf(match.path), vm = /v(\d+)$/.exec(sub);
         const names = state.filter(e => dirOf(e.path) === sub && (sub ? e.path.startsWith(sub + '/') : !e.path.includes('/'))).map(e => e.path.split('/').pop());
@@ -595,6 +596,7 @@ async function openArchiveInternal(filterShip, filterDate) {
             </div>
             <script>
                 window.archiveOpener = window.opener;
+				try { window.archiveOpener.Notify.installAlert(window, document); } catch (e) { }
 				// 🆕 تحميل XLSX عند الحاجة فقط
 window._xlsxLoadingPromise = null;
 window.ensureXLSX = function() {
@@ -633,6 +635,8 @@ window.ensureXLSX = function() {
                 window.refreshArchiveContent = async function() {
                     console.log("🔄 تحديث محتوى الأرشيف...");
                     let content = document.getElementById('archiveContent');
+                    // المجلدات المفتوحة تبقى مفتوحة بعد التحديث (بدل إغلاق الأرشيف وفتحه من جديد)
+                    const openNames = [...document.querySelectorAll('[id^="folder_"].active')].map(e => e.id.slice(7));
                     if (content) {
                         content.innerHTML = '<div class="loading">⏳ جاري التحديث...</div>';
                     }
@@ -641,6 +645,7 @@ window.ensureXLSX = function() {
                         window.currentFilterShip || "", 
                         window.currentFilterDate || ""
                     );
+                    openNames.forEach(nm => { const b = document.getElementById('folder_' + nm); if (b) { b.classList.add('active'); try { window.archiveOpener.markModifiedFiles(nm, b); } catch (e) { } } });
                 };
                 
                 window.toggleFolder = function(folderName) {
@@ -1017,23 +1022,27 @@ window.viewFileInArchive = async function(url, fileName) {
 				// 🗑️ حذف ملف نسخة معدّلة (_versions/vN): GitHub + الخادم المحلي + تنظيف _info.json
 				window.deleteVersionFile = async function(folderName, n, fileName) {
 					if (!window.canDelete) { alert('⛔ ليس لديك صلاحية الحذف'); return; }
-					if (!confirm('حذف النسخة المعدّلة ' + n + ' من الملف:\\n' + fileName + '؟')) return;
+					if (!(await (window.Notify || window.archiveOpener.Notify).confirm({ danger: true, title: 'حذف النسخة المعدّلة ' + n, body: 'سيتم حذف هذا الملف نهائياً من GitHub ومن الخادم المحلي، ولن يتأثر الملف الأصلي ولا النسخ الأخرى.', chip: fileName, details: [['المجلد', folderName + ' / _versions / v' + n]], okText: '🗑️ نعم، احذف' }, document))) return;
 					const sub = '_versions/v' + n;
 					const path = 'archive/' + folderName + '/' + sub + '/' + fileName;
-					let okLocal = false, okGh = false, errs = [];
+					let okLocal = false, okGh = false, gone = false, errs = [];
 					try { const r = await window.archiveOpener.deleteFromLocalServer(folderName, fileName, sub); okLocal = !!(r && r.success); if (!okLocal) errs.push('المحلي: ' + ((r && r.error) || 'فشل')); } catch (e) { errs.push('المحلي: ' + e.message); }
 					const token = localStorage.getItem('github_token');
 					if (token) {
 						try {
 							const api = 'https://api.github.com/repos/markingdchc/marking.dchc/contents/' + encodeURI(path);
 							const H = { 'Authorization': 'Bearer ' + token, 'Accept': 'application/vnd.github+json' };
-							const g = await fetch(api + '?ref=main&t=' + Date.now(), { headers: H });
-							if (g.status === 404) { okGh = true; }
-							else if (g.ok) {
+							// حتى 3 محاولات: عند تعارض (409/422) نعيد قراءة sha ونحاول ثانية
+							for (let at = 1; at <= 3 && !okGh; at++) {
+								const g = await fetch(api + '?ref=main&t=' + Date.now(), { headers: H });
+								if (g.status === 404) { okGh = true; gone = true; break; }
+								if (!g.ok) { errs.push('GitHub: HTTP ' + g.status); break; }
 								const d = await g.json();
-								const r = await fetch(api, { method: 'DELETE', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'Delete version ' + n + ': ' + fileName, sha: d.sha, branch: 'main' }) });
-								okGh = r.ok; if (!r.ok) errs.push('GitHub: HTTP ' + r.status);
-							} else errs.push('GitHub: HTTP ' + g.status);
+								const r = await fetch(api, { method: 'DELETE', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'Delete version ' + n + ': ' + fileName + (window.archiveOpener && window.archiveOpener._commitBy ? window.archiveOpener._commitBy() : ''), sha: d.sha, branch: 'main' }) });
+								if (r.ok) { okGh = true; break; }
+								if ((r.status === 409 || r.status === 422) && at < 3) { await new Promise(z => setTimeout(z, 700 * at)); continue; }
+								errs.push('GitHub: HTTP ' + r.status); break;
+							}
 						} catch (e) { errs.push('GitHub: ' + e.message); }
 					} else errs.push('GitHub: لا يوجد Token');
 					if (!(okLocal || okGh)) { alert('❌ فشل الحذف:\\n' + errs.join('\\n')); return; }
@@ -1049,7 +1058,7 @@ window.viewFileInArchive = async function(url, fileName) {
 					if (!window.canDelete) { alert('⛔ ليس لديك صلاحية الحذف'); return; }
 					let fileName = filePath.split('/').pop();
 
-					if (!confirm('هل أنت متأكد من حذف:\\n' + fileName + '؟')) return;
+					if (!(await (window.Notify || window.archiveOpener.Notify).confirm({ danger: true, title: 'حذف ملف من الأرشيف', body: 'سيتم حذف الملف نهائياً من الأرشيف.', chip: fileName, details: [['المجلد', folderName]], okText: '🗑️ نعم، احذف' }, document))) return;
 					try { window.archiveOpener.logActivity('delete', 'حذف ملف: ' + folderName + '/' + fileName); } catch (e) { }
 
 					// ⚠️ القيم مضمّنة هنا — لا حاجة لتعديل script.js
@@ -1115,7 +1124,7 @@ window.viewFileInArchive = async function(url, fileName) {
 										'Content-Type': 'application/json'
 									},
 									body: JSON.stringify({
-										message: 'Delete ' + fileName,
+										message: 'Delete ' + fileName + (window.archiveOpener && window.archiveOpener._commitBy ? window.archiveOpener._commitBy() : ''),
 										sha: shaToUse,
 										branch: ghBranch
 									})
@@ -1201,7 +1210,7 @@ window.viewFileInArchive = async function(url, fileName) {
                 window.openScannerForFolder = function(folderName) {
                     if (!window.canScan) { alert('⛔ ليس لديك صلاحية المسح'); return; }
                     if (window.archiveOpener && window.archiveOpener.Scanner && window.archiveOpener.Scanner.openForFolder) window.archiveOpener.Scanner.openForFolder(window, folderName);
-                    else alert("⚠️ وحدة المسح (scanner.js) غير محمّلة في الصفحة الرئيسية\\n" + (window.archiveOpener && window.archiveOpener.__scannerWhy ? window.archiveOpener.__scannerWhy() : ""));
+                    else alert(window.archiveOpener && window.archiveOpener.Notify && window.archiveOpener.Notify.isAdmin() ? "⚠️ وحدة المسح (scanner.js) غير محمّلة في الصفحة الرئيسية\\n" + (window.archiveOpener.__scannerWhy ? window.archiveOpener.__scannerWhy() : "") : "⚠️ ميزة المسح غير متاحة الآن. أعد تحميل الصفحة وحاول مرة أخرى.");
                 };
                 window.handleArchiveUpload = function(folderName) {
                     if (!window.canUpload) { alert('⛔ ليس لديك صلاحية الرفع'); return; }
@@ -1460,10 +1469,12 @@ window.viewFileInArchive = async function(url, fileName) {
                         }, 500);
                         
                         document.getElementById('uploadProgressCloseBtn').onclick = function() {
-                            if (confirm('هل تريد إغلاق نافذة الرفع؟ (الرفع سيستمر)')) {
-                                clearInterval(timerInterval);
-                                modal.remove();
-                            }
+                            (window.Notify || window.archiveOpener.Notify).confirm({ title: 'إغلاق نافذة الرفع', body: 'الرفع سيستمر في الخلفية.', okText: 'إغلاق النافذة', cancelText: 'البقاء' }, document).then(function(ok) {
+                                if (ok) {
+                                    clearInterval(timerInterval);
+                                    modal.remove();
+                                }
+                            });
                         };
                         
                         uStatus('📤 رفع ' + validFiles.length + ' ملف (' + formatFileSize(totalSize) + ')...');
@@ -1904,12 +1915,12 @@ window.__scannerWhy = function () {
 // تحميل فهرس نص المستندات (مرة واحدة ثم يُخزَّن مؤقتاً) عند تفعيل «بحث في المحتوى»
 async function ensureTextIndex(archiveWindow, folders, force) {
     const S = window.Scanner || (window.archiveOpener && window.archiveOpener.Scanner), content = archiveWindow.document.getElementById('archiveContent');
-    if (!S || !S.loadTextIndex) { archiveWindow.alert('⚠️ وحدة المسح (scanner.js) غير محمّلة في الصفحة الرئيسية\n' + window.__scannerWhy()); return false; }
+    if (!S || !S.loadTextIndex) { archiveWindow.alert(Notify.isAdmin() ? '⚠️ وحدة المسح (scanner.js) غير محمّلة في الصفحة الرئيسية\n' + window.__scannerWhy() : '⚠️ ميزة البحث بالمحتوى غير متاحة الآن. أعد تحميل الصفحة وحاول مرة أخرى.'); return false; }
     try {
         const raw = await S.loadTextIndex(folders.map(f => f.name), (i, n) => { const b = archiveWindow.document.getElementById('archiveSummaryTmp') || (content.insertAdjacentHTML('afterbegin', '<div class="search-summary" id="archiveSummaryTmp"></div>'), archiveWindow.document.getElementById('archiveSummaryTmp')); b.textContent = '⏳ تحميل فهرس المحتوى… ' + i + ' / ' + n; }, force);
         const norm = {}; Object.keys(raw).forEach(f => { norm[f] = {}; Object.keys(raw[f] || {}).forEach(n => norm[f][n] = normSearch(raw[f][n])); });
         archiveWindow._textIdx = norm; return true;
-    } catch (e) { archiveWindow.alert('تعذّر تحميل فهرس المحتوى: ' + e.message); return false; }
+    } catch (e) { archiveWindow.alert('تعذّر تحميل فهرس المحتوى' + (Notify.isAdmin() ? ': ' + e.message : '. حاول مرة أخرى.')); return false; }
 }
 function applyArchiveSearch(archiveWindow, folders, rawQuery) {
     const q = normSearch(rawQuery), tokens = q ? q.split(' ') : [];
@@ -2013,7 +2024,12 @@ window.getArchiveFileHistory = async function(folder, name, localModified, local
         const r = await fetch(`https://api.github.com/repos/${GH_OWNER}/${GH_REPO}/commits?sha=${GH_BRANCH}&path=${encodeURI(base + '/' + name)}&per_page=30`, { headers: h });
         if (r.ok) {
             const cs = await r.json();
-            cs.forEach((c, i) => ev.push({ t: c.commit.committer.date, label: i === cs.length - 1 ? 'أول رفع على GitHub' : 'تعديل على GitHub', who: '', src: 'GitHub' }));
+            cs.forEach((c, i) => {
+                const bm = /\[by:(.+?)\]/.exec(c.commit.message || '');
+                // المستخدم من رسالة الـ commit (للعمليات الجديدة)؛ وللقديمة: حساب GitHub صاحب الـ Token
+                const who = bm ? bm[1] : (c.commit.author && c.commit.author.name ? 'حساب GitHub: ' + c.commit.author.name : '');
+                ev.push({ t: c.commit.committer.date, label: i === cs.length - 1 ? 'أول رفع على GitHub' : 'تعديل على GitHub', who, src: 'GitHub' });
+            });
         } else notes.push('تعذّر قراءة تاريخ GitHub (HTTP ' + r.status + ')');
     } catch (e) { notes.push('تعذّر الاتصال بـ GitHub'); }
     // 3) سجل الخادم المحلي (كل العمليات: إضافة/استبدال/حذف/فتح) — يُغني عن سطري التاريخ المأخوذين من الملف نفسه
@@ -2027,6 +2043,16 @@ window.getArchiveFileHistory = async function(folder, name, localModified, local
             if (ev.some(o => o.src === 'سجل الخادم المحلي' && o.act === (Object.keys(lbl).find(k => lbl[k] === e.label)) && Math.abs(new Date(o.t) - new Date(e.t)) < 120000)) ev.splice(i, 1);
         }
     }
+    // دمج: نفس العملية مسجّلة في GitHub وفي سجل البرنامج (فارق ≤ دقيقتين) ← يبقى سطر سجل البرنامج (باسم المستخدم الحقيقي)
+    // ويسقط سطر GitHub المكرر؛ أما أحداث GitHub التي لا مقابل لها فتبقى كما هي
+    {
+        const mine = ev.filter(e => e.src === 'سجل الأرشيف' || e.src === 'سجل الخادم المحلي'), used = new Set();
+        for (let i = ev.length - 1; i >= 0; i--) {
+            const g = ev[i]; if (g.src !== 'GitHub') continue;
+            const m = mine.find(o => !used.has(o) && o.who && Math.abs(new Date(o.t) - new Date(g.t)) < 120000);
+            if (m) { used.add(m); ev.splice(i, 1); }
+        }
+    }
     const lc = localCreated && new Date(localCreated), lm = localModified && new Date(localModified);
     if (!audit.length && lc && !isNaN(lc)) ev.push({ t: lc.toISOString(), label: 'إنشاء الملف على الخادم المحلي', who: '', src: 'الخادم المحلي' });
     if (!audit.length && lm && !isNaN(lm) && (!lc || isNaN(lc) || Math.abs(lm - lc) > 2000)) ev.push({ t: lm.toISOString(), label: 'آخر تعديل على الخادم المحلي', who: '', src: 'الخادم المحلي' });
@@ -2037,11 +2063,22 @@ window.getArchiveFileHistory = async function(folder, name, localModified, local
 };
 
 // تلوين أسماء المستندات التي عُدِّلت (استُبدلت) حسب history في _info.json؛ تُستدعى عند فتح مجلد في شاشة الأرشيف
+// اسم المستخدم داخل رسالة الـ commit ليظهر في سجل المستند: [by:الاسم]
+window._commitBy = function() {
+    try { const u = typeof getCurrentUser === 'function' ? getCurrentUser() : null; const n = u && (u.fullName || u.username); return n ? ' [by:' + String(n).replace(/[\[\]\r\n]/g, ' ').trim() + ']' : ''; } catch (e) { return ''; }
+};
 const _modInfoCache = {};
 // بعد حذف ملف نسخة: أزله من الكاش المحلي فلا يعود السطر (raw.githubusercontent قد يتأخر)
 // بعد أي حفظ لـ _info.json: امسح الكاش ليُقرأ الجديد فوراً
 window._modInfoClear = function(folder) { if (folder) delete _modInfoCache[folder]; else Object.keys(_modInfoCache).forEach(k => delete _modInfoCache[k]); };
+// «شواهد حذف»: ما حُذف حديثاً لا يعود للظهور من بيانات متأخرة (طلب _info.json بدأ قبل الحذف أو كاش قديم) خلال دقيقتين
+const _verTomb = {};
+function _tombFilter(folder, vs) {
+    const now = Date.now();
+    return (vs || []).map(v => ({ ...v, files: (v.files || []).filter(f => { const k = folder + '|' + v.n + '|' + ((f && f.name) || f); return !(_verTomb[k] && _verTomb[k] > now); }) })).filter(v => (v.files || []).length);
+}
 window._modInfoRemove = function(folder, n, file) {
+    _verTomb[folder + '|' + n + '|' + file] = Date.now() + 120000;
     try { const ix = window._verIndex && window._verIndex[folder]; if (ix) window._verIndex[folder] = ix.map(v => v.n === n ? { ...v, files: (v.files || []).filter(f => f !== file) } : v).filter(v => (v.files || []).length); } catch (e) { }
     const c = _modInfoCache[folder]; if (!c) return;
     c.v = (c.v || []).map(v => v.n === n ? { ...v, files: (v.files || []).filter(f => f !== file) } : v).filter(v => (v.files || []).length);
@@ -2063,7 +2100,13 @@ async function _fetchInfoJson(folder) {
         const hd = { 'Accept': 'application/vnd.github.raw+json' };
         if (tk) hd['Authorization'] = 'Bearer ' + tk;
         const r1 = await fetch(`https://api.github.com/repos/${GH_OWNER}/${GH_REPO}/contents/${encodeURI(ARCHIVE_FOLDER + '/' + folder)}/_info.json?ref=${GH_BRANCH}&t=${Date.now()}`, { headers: hd, cache: 'no-store' });
-        if (r1.ok) j = await r1.json();
+        if (r1.ok) {
+            j = await r1.json();
+            // احتياط: لو رجع بصيغة contents (base64) بدل الملف الخام
+            if (j && j.content && j.encoding === 'base64') {
+                try { j = JSON.parse(decodeURIComponent(escape(atob(j.content.replace(/\s/g, ''))))); } catch (e) { j = null; }
+            }
+        }
     } catch (e) { }
     if (!j) {
         try {
@@ -2092,6 +2135,7 @@ window.markModifiedFiles = async function(folder, root, _second) {
             const j = await _fetchInfoJson(folder);
             c = _modInfoCache[folder] = { t: Date.now(), h: j.history || {}, v: j.versions || [] };
         }
+        c = { h: (c && c.h) || {}, v: _tombFilter(folder, c && c.v) };
         const esc = v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/'/g, '&#39;');
         root.querySelectorAll('.file-row.ver-row').forEach(r => r.remove());
         // ملفات موجودة في _versions فقط (الأصل غير موجود في المجلد الرئيسي): تُعرض كصفوف مستقلة
@@ -2237,8 +2281,8 @@ window.uploadFilesToArchive = async function(folderName, fileDataList) {
     }
     
     if (typeof showUploadNotification === 'function') {
-        let msg = `✅ نجح: ${successCount}`;
-        if (failCount > 0) msg += `\n❌ فشل: ${failCount}\n\n${errors.join('\n')}`;
+        let msg = failCount > 0 ? `✅ نجح: ${successCount}` : '';
+        if (failCount > 0) msg += `\n❌ فشل: ${failCount}\n\n${(Notify.isAdmin() ? errors : errors.map(x => String(x).split(':')[0])).join('\n')}`;
         showUploadNotification(
             failCount > 0 ? "warning" : "success",
             `رفع ${successCount + failCount} ملف`,
@@ -2271,7 +2315,7 @@ async function _ghPutFile(folderName, cleanName, base64Data, sub) {
             existingSha = data.sha;
             console.log("🔄 [GitHub] الملف موجود، سيتم التحديث");
         }
-        const body = { message: `Upload ${cleanName} to ${folderName}`, content: base64Data, branch: GH_BRANCH };
+        const body = { message: `Upload ${cleanName} to ${folderName}` + window._commitBy(), content: base64Data, branch: GH_BRANCH };
         if (existingSha) body.sha = existingSha;
         const resp = await fetch(apiUrl, {
             method: "PUT",
@@ -2303,6 +2347,11 @@ async function _ghPutFile(folderName, cleanName, base64Data, sub) {
 // 📤 رفع ملف واحد كـ base64 (المحلي + GitHub معاً)
 // ============================================================
 async function uploadBase64ToArchive(folderName, fileName, base64Data, opts) {
+    const r = await _uploadBase64ToArchiveCore(folderName, fileName, base64Data, opts);
+    try { if (r && r.success && /\.pdf$/i.test(fileName)) window._lastPdfOk = Date.now(); } catch (e) { }
+    return r;
+}
+async function _uploadBase64ToArchiveCore(folderName, fileName, base64Data, opts) {
     let cleanName = fileName.replace(/[^\w\u0600-\u06FF.\-]/g, '_');
     const sub = (opts && opts.sub) || '';   // مثال: _versions/v2 (نسخة معدّلة)
     const filePath = `${ARCHIVE_FOLDER}/${folderName}/${sub ? sub + '/' : ''}${cleanName}`;
@@ -2628,7 +2677,7 @@ window.syncArchive = async function(targetWindow) {
     
     const token = localStorage.getItem("github_token");
     if (!token) {
-        alert("❌ لا يوجد GitHub Token");
+        alert(Notify.isAdmin() ? "❌ لا يوجد GitHub Token" : "❌ الرفع غير مفعّل على هذا الجهاز. تواصل مع المدير.");
         return;
     }
     
@@ -3042,7 +3091,8 @@ window.syncArchive = async function(targetWindow) {
         confirmMsg += `📊 الحجم الكلي: ${formatBytes(totalBytes)}\n\n`;
         confirmMsg += `هل تريد المتابعة؟`;
         
-        if (!win.confirm(confirmMsg)) {
+        const _syncOk = await Notify.confirm({ type: 'info', icon: '🔄', title: 'المزامنة', body: confirmMsg.replace('🔄 المزامنة:\n\n', '').replace('\n\nهل تريد المتابعة؟', ''), okText: 'متابعة', cancelText: 'إلغاء' }, win.document);
+        if (!_syncOk) {
             syncLog("⏹️ تم الإلغاء", 'error');
             syncStatus("⏹️ تم الإلغاء", 'error');
             clearInterval(timerInterval);
@@ -3088,7 +3138,7 @@ window.syncArchive = async function(targetWindow) {
                     }
                     
                     let body = {
-                        message: `Sync: Upload ${cleanName}`,
+                        message: `Sync: Upload ${cleanName}` + window._commitBy(),
                         content: base64Data,
                         branch: GH_BRANCH
                     };
@@ -3350,7 +3400,7 @@ document.addEventListener("DOMContentLoaded", function() {
 
                     const token = localStorage.getItem("github_token");
                     if (!token) {
-                        alert("⚠️ يجب إعداد GitHub Token أولاً!");
+                        alert(Notify.isAdmin() ? "⚠️ يجب إعداد GitHub Token أولاً!" : "⚠️ هذه العملية غير مفعّلة على هذا الجهاز. تواصل مع المدير.");
                         submitBtn.disabled = false;
                         submitBtn.textContent = "إنشاء المجلد";
                         return;
@@ -3423,7 +3473,7 @@ document.addEventListener("DOMContentLoaded", function() {
 
                 } catch (error) {
                     console.error("❌ خطأ في إنشاء المجلد:", error);
-                    alert("❌ حدث خطأ: " + error.message);
+                    alert("❌ حدث خطأ أثناء إنشاء المجلد" + (Notify.isAdmin() ? ": " + error.message : ". حاول مرة أخرى."));
                 } finally {
                     submitBtn.disabled = false;
                     submitBtn.textContent = "إنشاء المجلد";
@@ -3503,6 +3553,8 @@ async function generateAndSaveIndexFromTree() {
                     const info = JSON.parse(decodeURIComponent(escape(atob(infoData.content.replace(/\n/g, '')))));
                     // وقت ومنفّذ كل نسخة معدّلة (من _info.json) يُدمجان في الفهرس
                     (folder.versions || []).forEach(v => { const m = (info.versions || []).find(x => x.n === v.n); if (m) { v.t = m.t; v.u = m.u; } });
+                    // تاريخ الإضافة لكل ملف (من سجل _info.json بلا أي طلب إضافي) ← تستعمله لوحة المؤشرات
+                    folder.files.forEach(fl => { const evs = (info.history || {})[fl.name]; if (Array.isArray(evs) && evs.length) { const e0 = evs.find(e => e && e.a === 'add') || evs[0]; if (e0 && e0.t) fl.added = e0.t; } });
                     if (info.lines && info.lines.length > 0) {
                         folder.lines = info.lines.map(l => String(l).trim().toUpperCase());
                         linesFound = true;

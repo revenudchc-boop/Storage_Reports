@@ -422,7 +422,7 @@ function updateUserBar(user) {
                 🏷️ ${linesLabel}
             </div>
             ${user.role === 'admin' ? `<button onclick="openUsersAdmin()" style="background:#fff; color:#1e40af; border:none; padding:6px 16px; border-radius:20px; cursor:pointer; font-weight:bold;">⚙️ إعدادات المستخدمين</button>` : ''}
-            <button onclick="if(confirm('تسجيل الخروج؟')) logout();" 
+            <button onclick="Notify.confirm({title:'تسجيل الخروج',body:'هل تريد تسجيل الخروج؟',okText:'خروج',cancelText:'البقاء'}).then(function(ok){if(ok)logout();});" 
                     style="background:#dc3545; color:white; border:none; padding:6px 16px; 
                            border-radius:20px; cursor:pointer; font-weight:bold;">
                 🚪 خروج

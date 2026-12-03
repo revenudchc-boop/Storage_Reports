@@ -8,6 +8,9 @@
 (function () {
     'use strict';
     const MAX_PX = 2000, JPEG_Q = 0.8, POLL_MS = 3000;
+    // نافذة تأكيد موحّدة (Notify) مع رجوع إلى confirm() إن لم يُحمَّل notify.js في الصفحة المضيفة
+    const _ask = (o, doc) => window.Notify ? window.Notify.confirm(o, doc)
+        : Promise.resolve(((doc && doc.defaultView) || window).confirm((o.title ? o.title + '\n' : '') + (o.body || '')));
     const REQUIRED_BRIDGE = '1.2';
     const TESS_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
     const LEVELS = [{ px: MAX_PX, q: JPEG_Q }, { px: 1600, q: 0.65 }, { px: 1300, q: 0.5 }, { px: 1000, q: 0.42 }];
@@ -543,7 +546,7 @@
                 await addImages(files, 'سكانر: ' + lastDevice); toast('📠 تم مسح ' + r.pages.length + ' صفحة'); okScan = true;
             } catch (e) { lastErr = 'scan: ' + e.message; toast('❌ ' + (e.name === 'AbortError' ? 'انتهت المهلة' : e.message), true); }
             go.disabled = false; go.textContent = '📠 ابدأ المسح'; render();
-            if (okScan && optOn('#sc-optcont')) setTimeout(() => { if (win.confirm('✅ تمت إضافة الصفحات.\nضع المستند التالي في السكانر ثم اضغط «موافق» لمسح دفعة أخرى، أو «إلغاء» للإنهاء.\n(ضع ورقة فارغة بين المستندات ليفصلها البرنامج تلقائياً)')) bridgeScan(); }, 150);
+            if (okScan && optOn('#sc-optcont')) setTimeout(async () => { if (await _ask({ type: 'success', icon: '📠', title: 'تمت إضافة الصفحات', body: 'ضع المستند التالي في السكانر ثم اضغط «موافق» لمسح دفعة أخرى، أو «إلغاء» للإنهاء.\n(ضع ورقة فارغة بين المستندات ليفصلها البرنامج تلقائياً)', okText: 'مسح دفعة أخرى', cancelText: 'إنهاء' }, win.document)) bridgeScan(); }, 150);
         }
 
         // ---------- OCR واقتراح الاسم ----------
@@ -722,7 +725,7 @@
                 const warns = await findDups(gs, names), dup = names.filter(n => existingNames().includes(n)), msgs = [];
                 if (dup.length) msgs.push('يوجد ملف بنفس الاسم وسيتم استبداله:\n' + dup.join('\n'));
                 if (warns.length) msgs.push('⚠️ احتمال تكرار:\n' + warns.join('\n'));
-                if (msgs.length && !win.confirm(msgs.join('\n\n') + '\n\nمتابعة الحفظ؟')) { btn.disabled = false; btn.textContent = '💾 حفظ في الأرشيف'; return; }
+                if (msgs.length && !(await _ask({ type: 'warning', title: 'تنبيه قبل الحفظ', body: msgs.join('\n\n'), okText: 'متابعة الحفظ', cancelText: 'إلغاء' }, win.document))) { btn.disabled = false; btn.textContent = '💾 حفظ في الأرشيف'; return; }
                 const searchable = $('#sc-optsearch').checked, jobs = [];
                 const doIndex = optOn('#sc-optindex'); let indexFail = false;
                 for (let k = 0; k < gs.length; k++) {
@@ -766,7 +769,7 @@
                 if (!items.length) { body.innerHTML = 'لا توجد ملفات معلّقة ✓'; qBadge(); return; }
                 body.innerHTML = '<p class="sc-note">تُرفع هذه الملفات تلقائياً عند عودة الاتصال. يمكنك المحاولة الآن أو حذف أي ملف.</p><div class="sc-row"><button class="sc-primary" id="sc-qrun" style="padding:8px 16px;font-size:13px">↻ إعادة المحاولة الآن</button></div><table class="sc-tbl"><tr><th>المجلد</th><th>الملف</th><th>الحجم</th><th>محاولات</th><th></th></tr>' + items.map(j => '<tr><td dir="ltr">' + esc(j.folder) + '</td><td dir="ltr">' + esc(j.name) + '</td><td>' + (j.b64.length * 0.75 / 1048576).toFixed(1) + ' MB</td><td>' + (j.tries || 0) + '</td><td><button class="sc-ghost" data-q="' + j.id + '">🗑</button></td></tr>').join('') + '</table>';
                 body.querySelector('#sc-qrun').onclick = async (e) => { e.target.disabled = true; e.target.textContent = '⏳ …'; const r = await qFlush(true); toast(r.ok ? '✅ رُفع ' + r.ok + ' ملف' + (r.fail ? ' — تعذّر ' + r.fail : '') : '⚠️ تعذّر الرفع (تحقق من الاتصال ورمز GitHub)', !r.ok); if (r.ok && opts.onSaved) try { opts.onSaved(); } catch (x) { } draw(); };
-                body.querySelectorAll('[data-q]').forEach(b => b.onclick = async () => { if (win.confirm('حذف هذا الملف من الطابور نهائياً؟')) { await qDel(b.dataset.q); draw(); } });
+                body.querySelectorAll('[data-q]').forEach(b => b.onclick = async () => { if (await _ask({ danger: true, title: 'حذف من الطابور', body: 'حذف هذا الملف من الطابور نهائياً؟', okText: '🗑️ حذف' }, win.document)) { await qDel(b.dataset.q); draw(); } });
                 qBadge();
             };
             draw();
@@ -801,9 +804,9 @@
                 const st = {}; PF.forEach(([id, k]) => { const e = $(id); if (e) st[id] = k === 'c' ? (e.checked ? 1 : 0) : e.value; });
                 const u = userProfiles(); u[nm] = st; store.set('scProfiles', JSON.stringify(u)); store.set('scProfileSel', 'u:' + nm); fillProfiles('u:' + nm); toast('💾 تم حفظ الملف: ' + nm);
             };
-            $('#sc-profdel').onclick = () => {
+            $('#sc-profdel').onclick = async () => {
                 const v = $('#sc-prof').value; if (!v || v[0] !== 'u') return toast('اختر أحد «ملفاتي» لحذفه (الملفات الجاهزة لا تُحذف)', true);
-                if (!win.confirm('حذف ملف الإعدادات «' + v.slice(2) + '»؟')) return; const u = userProfiles(); delete u[v.slice(2)]; store.set('scProfiles', JSON.stringify(u)); store.set('scProfileSel', ''); fillProfiles('');
+                if (!(await _ask({ danger: true, title: 'حذف ملف إعدادات', chip: String(v.slice(2)), okText: '🗑️ حذف' }, win.document))) return; const u = userProfiles(); delete u[v.slice(2)]; store.set('scProfiles', JSON.stringify(u)); store.set('scProfileSel', ''); fillProfiles('');
             };
         }
 
