@@ -544,3 +544,40 @@ table td {
     direction: ltr !important;
     unicode-bidi: embed !important;
 }
+/* ===== المرشّح الزمني: شريط أفقي واحد قابل للطي ===== */
+#dashView .dv-rng{margin:0 0 14px}
+#dashView .rg-bar{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:8px 12px;box-shadow:0 1px 3px rgba(15,23,42,.05)}
+#dashView .rg-ttl{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;color:#334155;white-space:nowrap}
+#dashView .rg-seg{display:inline-flex;background:#f1f5f9;border-radius:10px;padding:3px;gap:2px}
+#dashView .rg-seg button{all:unset;box-sizing:border-box;cursor:pointer;padding:5px 12px;border-radius:8px;font-size:12.5px;font-weight:600;color:#475569;white-space:nowrap;transition:background .15s,color .15s}
+#dashView .rg-seg button:hover{color:#1d4ed8}
+#dashView .rg-seg button.on{background:#fff;color:#1d4ed8;box-shadow:0 1px 3px rgba(15,23,42,.15)}
+#dashView .rg-dates{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:#475569}
+#dashView .rg-dates input{padding:4px 8px;border:1px solid #cbd5e1;border-radius:8px;font:inherit;font-size:12.5px;background:#fff;color:#0f172a;width:122px}
+#dashView .rg-sum{margin-inline-start:auto;font-size:12px;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+#dashView .rg-tog{all:unset;cursor:pointer;width:28px;height:28px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;color:#64748b;font-size:12px;transition:.15s}
+#dashView .rg-tog:hover{background:#f1f5f9;color:#1d4ed8}
+#dashView .rg-bar.col{padding:6px 12px;cursor:pointer}
+#dashView .rg-bar.col .rg-sum{margin:0;font-size:12.5px;color:#334155}
+html[data-theme=dark] #dashView .rg-bar{background:#1e293b;border-color:#334155}
+html[data-theme=dark] #dashView .rg-ttl,html[data-theme=dark] #dashView .rg-bar.col .rg-sum{color:#e2e8f0}
+html[data-theme=dark] #dashView .rg-seg{background:#0f172a}
+html[data-theme=dark] #dashView .rg-seg button{color:#cbd5e1}
+html[data-theme=dark] #dashView .rg-seg button.on{background:#334155;color:#93c5fd}
+html[data-theme=dark] #dashView .rg-dates{color:#94a3b8}
+html[data-theme=dark] #dashView .rg-dates input{background:#0f172a;color:#e2e8f0;border-color:#334155}
+html[data-theme=dark] #dashView .rg-sum,html[data-theme=dark] #dashView .rg-tog{color:#94a3b8}
+@media(max-width:700px){#dashView .rg-sum{margin-inline-start:0;white-space:normal}}
+/* الأزرار داخل شريط الفترة: تتغلّب على نمط الأزرار العام */
+#appContainer #dashView .dv-rng button{background:transparent!important;background-image:none!important;color:#475569!important;border:0!important;border-radius:8px!important;padding:5px 12px!important;box-shadow:none!important;transform:none!important;font-weight:600!important;font-size:12.5px!important;letter-spacing:0!important;overflow:visible!important}
+#appContainer #dashView .dv-rng button:hover{color:#1d4ed8!important;transform:none!important;box-shadow:none!important}
+#appContainer #dashView .dv-rng .rg-seg button.on{background:#fff!important;color:#1d4ed8!important;box-shadow:0 1px 3px rgba(15,23,42,.18)!important}
+#appContainer #dashView .dv-rng .rg-tog{width:28px;height:28px;padding:0!important;color:#64748b!important}
+html[data-theme=dark] #appContainer #dashView .dv-rng button{color:#cbd5e1!important}
+html[data-theme=dark] #appContainer #dashView .dv-rng .rg-seg button.on{background:#334155!important;color:#93c5fd!important}
+
+/* فترة بلا ملفات: سطر تنبيه خفيف */
+#dashView .dv-zero{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px;padding:8px 14px;border-radius:12px;background:#f1f5f9;color:#475569;font-size:13px}
+#appContainer #dashView .dv-zero button{background:transparent!important;background-image:none!important;color:#1d4ed8!important;border:0!important;box-shadow:none!important;padding:2px 8px!important;font-size:13px!important;text-decoration:underline;transform:none!important}
+html[data-theme=dark] #dashView .dv-zero{background:#1e293b;color:#cbd5e1}
+html[data-theme=dark] #appContainer #dashView .dv-zero button{color:#93c5fd!important}
