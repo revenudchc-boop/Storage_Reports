@@ -120,7 +120,6 @@ async function refreshUsersCache() {
         const txt = await fetchText(USERS_REMOTE), j = JSON.parse(txt);
         if (!j || !Array.isArray(j.users) || !j.users.length) throw new Error('ملف غير صالح');
         await fs.writeFile(USERS_CACHE + '.tmp', JSON.stringify(j)); await fs.rename(USERS_CACHE + '.tmp', USERS_CACHE);
-        console.log('👥 تم تحديث نسخة المستخدمين من GitHub (' + j.users.length + ')');
         return true;
     } catch (e) { console.log('👥 تعذّر تحديث المستخدمين من GitHub (' + e.message + ') — تُستخدم النسخة المحفوظة'); return false; }
 }
@@ -348,6 +347,7 @@ app.post('/api/archive/upload', async (req, res) => {
         audit(existed ? 'replace' : 'add', safeFolder, (sub ? sub + '/' : '') + safeFile, req);
         
         console.log('✅ تم حفظ:', filePath, '(' + (size / 1024).toFixed(1) + ' KB)');
+        
         
         res.json({
             success: true,
